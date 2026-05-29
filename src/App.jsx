@@ -35,6 +35,63 @@ function calcularNutricion({ peso, talla, edad, sexo, grasa_pct, actividad, defi
            proteina, grasas, carbs, deficit_real: Math.round((1 - calorias / tdee) * 100) };
 }
 
+// ── Fórmulas de estimación de % grasa corporal ───────────
+const METODOS_GRASA = [
+  { value: "manual", label: "Manual", icon: "✎", desc: "Ingreso directo del % de grasa — plicometría, DEXA o bioimpedancia" },
+  { value: "deurenberg", label: "Deurenberg", icon: "∑", desc: "Deurenberg et al. (1991) — estima grasa a partir del IMC, edad y sexo biológico" },
+  { value: "cun_bae", label: "CUN-BAE", icon: "◈", desc: "Clínica U. de Navarra — Body Adiposity Estimator, mayor precisión que IMC estándar" },
+  { value: "navy", label: "US Navy", icon: "⬡", desc: "Departamento de Defensa de EE.UU. — circunferencias de cuello, cintura y cadera" },
+];
+
+function calcularGrasaDeurenberg(peso, talla_cm, edad, sexo) {
+  const h = talla_cm / 100;
+  const imc = peso / (h * h);
+  const s = sexo === "masculino" ? 1 : 0;
+  const grasa = (1.20 * imc) + (0.23 * edad) - (10.8 * s) - 5.4;
+  return { grasa: Math.max(3, grasa), imc };
+}
+
+function calcularGrasaCUNBAE(peso, talla_cm, edad, sexo) {
+  const h = talla_cm / 100;
+  const imc = peso / (h * h);
+  const s = sexo === "femenino" ? 1 : 0;
+  const grasa = -44.988 + (0.503 * edad) + (10.689 * s) + (3.172 * imc)
+    - (0.026 * imc * imc) + (0.181 * imc * s) - (0.02 * imc * edad)
+    - (0.005 * imc * imc * s) + (0.00021 * imc * imc * edad);
+  return { grasa: Math.max(3, grasa), imc };
+}
+
+function calcularGrasaNavy(cintura, cuello, talla_cm, cadera, sexo) {
+  if (sexo === "masculino") {
+    const grasa = 86.010 * Math.log10(cintura - cuello) - 70.041 * Math.log10(talla_cm) + 36.76;
+    return { grasa: Math.max(3, grasa) };
+  } else {
+    const grasa = 163.205 * Math.log10(cintura + cadera - cuello) - 97.684 * Math.log10(talla_cm) + 78.387;
+    return { grasa: Math.max(3, grasa) };
+  }
+}
+
+function clasificarGrasa(grasa, sexo) {
+  const g = parseFloat(grasa);
+  if (isNaN(g) || g <= 0) return null;
+  const ranges = sexo === "masculino"
+    ? [
+      { max: 6, label: "Grasa Esencial", color: "#C05A3A" },
+      { max: 14, label: "Atleta", color: "#4A9E6E" },
+      { max: 18, label: "Fitness", color: "#C9A84C" },
+      { max: 25, label: "Promedio", color: "#9A9080" },
+      { max: 100, label: "Elevado", color: "#C05A3A" },
+    ]
+    : [
+      { max: 14, label: "Grasa Esencial", color: "#C05A3A" },
+      { max: 21, label: "Atleta", color: "#4A9E6E" },
+      { max: 25, label: "Fitness", color: "#C9A84C" },
+      { max: 32, label: "Promedio", color: "#9A9080" },
+      { max: 100, label: "Elevado", color: "#C05A3A" },
+    ];
+  return ranges.find(r => g <= r.max);
+}
+
 // ── Algoritmo ITHA ────────────────────────────────────────
 function calcularITHA({ altitud, cargasAlostaticas, trayectoria, masaMagra, grasa_pct }) {
   // I — Índice de Adaptación Biológica (masa magra relativa + composición)
@@ -200,6 +257,7 @@ export default function App() {
   const [calc, setCalc] = useState({
     peso: "", talla: "", edad: "", sexo: "femenino",
     grasa_pct: "", actividad: "moderado", deficit_pct: "11",
+    metodo_grasa: "manual", cuello: "", cintura: "", cadera: "",
   });
 
   const [data, setData] = useState({
@@ -220,6 +278,35 @@ export default function App() {
   const setCarga = (k) => (v) => setData((d) => ({ ...d, cargasAlostaticas: { ...d.cargasAlostaticas, [k]: v } }));
 
   useEffect(() => { setResultado(calcularNutricion(calc)); }, [calc]);
+
+  // Auto-calcular % grasa según fórmula seleccionada
+  useEffect(() => {
+    if (calc.metodo_grasa === "manual") return;
+    const p = parseFloat(calc.peso), h = parseFloat(calc.talla), a = parseFloat(calc.edad);
+    if (!p || !h || !a) return;
+    let result = null;
+    if (calc.metodo_grasa === "deurenberg") {
+      result = calcularGrasaDeurenberg(p, h, a, calc.sexo);
+    } else if (calc.metodo_grasa === "cun_bae") {
+      result = calcularGrasaCUNBAE(p, h, a, calc.sexo);
+    } else if (calc.metodo_grasa === "navy") {
+      const cin = parseFloat(calc.cintura), cue = parseFloat(calc.cuello), cad = parseFloat(calc.cadera);
+      if (!cin || !cue || cin <= cue) return;
+      if (calc.sexo === "femenino" && !cad) return;
+      result = calcularGrasaNavy(cin, cue, h, cad, calc.sexo);
+    }
+    if (result && result.grasa > 0 && result.grasa < 70) {
+      setCalc(prev => ({ ...prev, grasa_pct: result.grasa.toFixed(1) }));
+    }
+  }, [calc.metodo_grasa, calc.peso, calc.talla, calc.edad, calc.sexo, calc.cintura, calc.cuello, calc.cadera]);
+
+  const imcCalc = (() => {
+    const p = parseFloat(calc.peso), h = parseFloat(calc.talla);
+    if (!p || !h) return null;
+    const hm = h / 100;
+    return (p / (hm * hm)).toFixed(1);
+  })();
+  const categoriaGrasa = clasificarGrasa(calc.grasa_pct, calc.sexo);
 
   useEffect(() => {
     if (data.masa_magra_kg && data.altitud !== undefined) {
@@ -403,11 +490,76 @@ export default function App() {
                   </div>
                 </div>
               </Row>
-              <Divider label="Composición y Parámetros" />
+              <Divider label="Estimación de % Grasa Corporal" />
+              <div style={{ marginBottom: 20 }}>
+                <label style={lbl}>Método de estimación</label>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+                  {METODOS_GRASA.map(({ value, label, icon }) => (
+                    <button key={value} onClick={() => { setC("metodo_grasa")(value); if (value === "manual") setC("grasa_pct")(""); }}
+                      style={{
+                        padding: "10px 6px", borderRadius: 8, cursor: "pointer",
+                        background: calc.metodo_grasa === value ? "#1E1A0E" : "#0A0908",
+                        border: `1px solid ${calc.metodo_grasa === value ? GOLD : "#2A2418"}`,
+                        transition: "all 0.25s", textAlign: "center",
+                      }}>
+                      <div style={{ fontSize: 15, marginBottom: 3, opacity: calc.metodo_grasa === value ? 1 : 0.35, transition: "opacity 0.2s", lineHeight: 1 }}>{icon}</div>
+                      <div style={{ fontSize: 10, color: calc.metodo_grasa === value ? GOLD_LIGHT : MUTED2, fontWeight: 600, fontFamily: "'DM Sans', sans-serif" }}>{label}</div>
+                    </button>
+                  ))}
+                </div>
+                <div style={{ marginTop: 8, padding: "8px 12px", background: "#0A0908", borderRadius: 6, border: "1px solid #1A1816" }}>
+                  <span style={{ fontSize: 10, color: MUTED, fontFamily: "'DM Sans', sans-serif", lineHeight: 1.5 }}>
+                    {METODOS_GRASA.find(m => m.value === calc.metodo_grasa)?.desc}
+                  </span>
+                </div>
+              </div>
+              {calc.metodo_grasa === "navy" && (
+                <div style={{ marginBottom: 4 }}>
+                  <div style={{ padding: "9px 14px", background: "#0E0E08", border: `1px solid ${GOLD}22`, borderRadius: 7, marginBottom: 14, display: "flex", alignItems: "center", gap: 10 }}>
+                    <span style={{ fontSize: 13 }}>📏</span>
+                    <span style={{ fontSize: 10.5, color: MUTED2, fontFamily: "'DM Sans', sans-serif", lineHeight: 1.5 }}>
+                      Mide las circunferencias con cinta métrica sin comprimir la piel
+                    </span>
+                  </div>
+                  {calc.sexo === "femenino" ? (
+                    <Row3>
+                      <Field label="Cuello" value={calc.cuello} onChange={setC("cuello")} placeholder="0" suffix="cm" type="number" hint="Debajo de la nuez" />
+                      <Field label="Cintura" value={calc.cintura} onChange={setC("cintura")} placeholder="0" suffix="cm" type="number" hint="Nivel del ombligo" />
+                      <Field label="Cadera" value={calc.cadera} onChange={setC("cadera")} placeholder="0" suffix="cm" type="number" hint="Punto más ancho" />
+                    </Row3>
+                  ) : (
+                    <Row>
+                      <Field label="Cuello" value={calc.cuello} onChange={setC("cuello")} placeholder="0" suffix="cm" type="number" hint="Debajo de la nuez de Adán" />
+                      <Field label="Cintura" value={calc.cintura} onChange={setC("cintura")} placeholder="0" suffix="cm" type="number" hint="Nivel del ombligo" />
+                    </Row>
+                  )}
+                </div>
+              )}
               <Row>
-                <Field label="% Grasa corporal" value={calc.grasa_pct} onChange={setC("grasa_pct")} placeholder="0.0" suffix="%" type="number" hint="Plicometría, DEXA o bioimpedancia" />
+                <Field label="% Grasa corporal" value={calc.grasa_pct}
+                  onChange={calc.metodo_grasa === "manual" ? setC("grasa_pct") : undefined}
+                  placeholder="0.0" suffix="%" type="number"
+                  computed={calc.metodo_grasa !== "manual"}
+                  hint={calc.metodo_grasa === "manual" ? "Plicometría, DEXA o bioimpedancia" : `Calculado · ${METODOS_GRASA.find(m => m.value === calc.metodo_grasa)?.label}`} />
                 <Field label="Déficit calórico" value={calc.deficit_pct} onChange={setC("deficit_pct")} placeholder="11" suffix="%" type="number" hint="10–15% para recomposición" />
               </Row>
+              {categoriaGrasa && calc.grasa_pct && (
+                <div style={{ marginBottom: 16, padding: "10px 14px", background: "#0A0908", borderRadius: 8, border: `1px solid ${categoriaGrasa.color}33`, display: "flex", alignItems: "center", gap: 10, transition: "all 0.3s" }}>
+                  <div style={{ width: 8, height: 8, borderRadius: "50%", background: categoriaGrasa.color, boxShadow: `0 0 8px ${categoriaGrasa.color}55`, flexShrink: 0, transition: "all 0.3s" }} />
+                  <span style={{ fontSize: 11, color: categoriaGrasa.color, fontWeight: 600, fontFamily: "'DM Sans', sans-serif", transition: "color 0.3s" }}>
+                    {categoriaGrasa.label}
+                  </span>
+                  <span style={{ fontSize: 10, color: MUTED, fontFamily: "'DM Sans', sans-serif" }}>
+                    — {calc.grasa_pct}% ({calc.sexo})
+                  </span>
+                  {imcCalc && calc.metodo_grasa !== "manual" && (
+                    <span style={{ fontSize: 10, color: MUTED, fontFamily: "'DM Sans', sans-serif", marginLeft: "auto" }}>
+                      IMC {imcCalc}
+                    </span>
+                  )}
+                </div>
+              )}
+              <Divider label="Actividad Física" />
               <div style={{ marginBottom: 18 }}>
                 <label style={lbl}>Nivel de actividad física</label>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 6 }}>
