@@ -1,4 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import html2canvas from "html2canvas";
+import jsPDF from "jspdf";
+import PdfDocument from "./PdfDocument";
 
 const GOLD = "#C9A84C";
 const GOLD_DIM = "#6B5520";
@@ -254,8 +257,11 @@ export default function App() {
   const [resultado, setResultado] = useState(null);
   const [itha, setItha] = useState(null);
 
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const pdfRef = useRef(null);
+
   const [calc, setCalc] = useState({
-    peso: "", talla: "", edad: "", sexo: "femenino",
+    nombre_cliente: "", peso: "", talla: "", edad: "", sexo: "femenino",
     grasa_pct: "", actividad: "moderado", deficit_pct: "11",
     metodo_grasa: "manual", cuello: "", cintura: "", cadera: "",
   });
@@ -328,7 +334,7 @@ export default function App() {
   }
 
   const config = {
-    cliente: { nombre: data.nombre, objetivo: data.objetivo, frecuencia: `${data.frecuencia} sesiones por semana` },
+    cliente: { nombre: calc.nombre_cliente, objetivo: data.objetivo, frecuencia: `${data.frecuencia} sesiones por semana` },
     composicion: { grasa_pct: `${data.grasa_pct}%`, masa_magra_kg: `${data.masa_magra_kg} kg` },
     nutricion: {
       calorias: `${data.calorias} kcal`, deficit_pct: `${data.deficit_pct}% déficit calórico`,
@@ -471,9 +477,12 @@ export default function App() {
             <div>
               <div style={{ marginBottom: 24 }}>
                 <div style={{ fontSize: 11, color: GOLD_DIM, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 6 }}>Paso 1 de 6</div>
-                <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 22, color: WHITE, margin: 0, fontWeight: 600 }}>Calculadora Nutricional</h2>
-                <p style={{ fontSize: 12, color: MUTED, margin: "7px 0 0", lineHeight: 1.6 }}>Fórmula Katch-McArdle + ratios de masa magra. Los resultados se transfieren automáticamente al siguiente paso.</p>
+                <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 22, color: WHITE, margin: 0, fontWeight: 600 }}>Biometría & Cliente</h2>
+                <p style={{ fontSize: 12, color: MUTED, margin: "7px 0 0", lineHeight: 1.6 }}>Ingresa los datos del cliente para comenzar el análisis.</p>
               </div>
+              <Row>
+                <Field label="Nombre del Cliente" value={calc.nombre_cliente} onChange={setC("nombre_cliente")} placeholder="Ej. Maria José" />
+              </Row>
               <Divider label="Datos Antropométricos" />
               <Row>
                 <Field label="Peso corporal" value={calc.peso} onChange={setC("peso")} placeholder="0.0" suffix="kg" type="number" />
@@ -790,51 +799,39 @@ export default function App() {
               )}
             </div>
           )}
-
-          {/* ══ PASO 5 — Resumen ══ */}
+          {/* ══ PASO 5 — Resumen y PDF ══ */}
           {step === 5 && (
             <div>
               <div style={{ marginBottom: 18 }}>
                 <div style={{ fontSize: 11, color: GOLD_DIM, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 6 }}>Paso 6 de 6</div>
-                <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 22, color: WHITE, margin: 0, fontWeight: 600 }}>Configuración Lista</h2>
-                <p style={{ fontSize: 12, color: MUTED, margin: "7px 0 0", lineHeight: 1.6 }}>Copia el bloque y compártelo en el chat para generar el PDF con el Perfil Códice Atlas incluido.</p>
+                <h2 style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 22, color: WHITE, margin: 0, fontWeight: 600 }}>Entrega Final</h2>
+                <p style={{ fontSize: 12, color: MUTED, margin: "7px 0 0", lineHeight: 1.6 }}>Genera el PDF con el diseño exclusivo del Códice Atlas para entregarlo al cliente.</p>
               </div>
 
-              {/* Preview cards */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 16 }}>
-                {[
-                  { label: "Cliente",        value: data.nombre    || "—" },
-                  { label: "Calorías",        value: data.calorias  ? `${data.calorias} kcal` : "—" },
-                  { label: "Índice ITHA",     value: itha ? `${itha.ITHA} / 100` : "—", accent: ATLAS },
-                ].map(({ label, value, accent }) => (
-                  <div key={label} style={{ background: CARD2, borderRadius: 8, padding: "12px 14px", border: `1px solid ${accent ? ATLAS_DIM : "#1E1C14"}`, borderTop: `2px solid ${accent || GOLD_DIM}` }}>
-                    <div style={{ fontSize: 9, color: accent || GOLD_DIM, letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: 5, fontFamily: "'DM Sans', sans-serif" }}>{label}</div>
-                    <div style={{ fontSize: 13, color: WHITE, fontFamily: "'Cormorant Garamond', Georgia, serif" }}>{value}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div style={{ position: "relative" }}>
-                <div style={{ fontSize: 9.5, letterSpacing: "0.1em", color: GOLD_DIM, textTransform: "uppercase", marginBottom: 8, fontFamily: "'DM Sans', sans-serif" }}>Bloque de configuración</div>
-                <pre style={{ background: "#07070A", border: "1px solid #1A1816", borderRadius: 8, padding: "16px 14px", fontSize: 10.5, color: "#8A9A7A", overflowX: "auto", maxHeight: 280, fontFamily: "'DM Mono','Fira Code',monospace", lineHeight: 1.6, margin: 0 }}>
-                  {configStr}
-                </pre>
-                <button onClick={handleCopy} style={{ position: "absolute", top: 26, right: 10, background: copied ? "#1E3A1A" : CARD2, border: `1px solid ${copied ? "#4A9E6E" : "#2A2418"}`, borderRadius: 6, padding: "5px 14px", fontSize: 11, color: copied ? "#4A9E6E" : MUTED2, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" }}>
-                  {copied ? "✓ Copiado" : "Copiar"}
+              <div style={{ background: "#0A0908", border: `1px solid ${GOLD}44`, padding: 30, borderRadius: 12, marginBottom: 20, textAlign: "center" }}>
+                <h3 style={{ margin: "0 0 10px 0", color: GOLD, fontSize: 18, fontFamily: "'Cormorant Garamond', serif" }}>
+                  Protocolo Listo para {calc.nombre_cliente || "el Cliente"}
+                </h3>
+                <p style={{ margin: "0 0 25px 0", fontSize: 12, color: MUTED, lineHeight: 1.5 }}>
+                  Todos los datos biomecánicos y nutricionales han sido procesados. <br/>
+                  Haz clic abajo para descargar el documento PDF final.
+                </p>
+                
+                <button onClick={generarPDFOficial} disabled={generandoPdf}
+                  style={{
+                    background: generandoPdf ? "#333" : GOLD, color: generandoPdf ? "#888" : "#000",
+                    border: "none", padding: "16px 32px", borderRadius: 30,
+                    fontSize: 15, fontWeight: 800, cursor: generandoPdf ? "wait" : "pointer",
+                    fontFamily: "'DM Sans', sans-serif", display: "inline-flex", alignItems: "center", gap: 10,
+                    boxShadow: generandoPdf ? "none" : `0 4px 20px ${GOLD}55`, transition: "all 0.3s"
+                  }}>
+                  {generandoPdf ? "⏳ Generando Documento..." : "📄 Descargar Plan de Entrenamiento (PDF)"}
                 </button>
+                <div style={{ fontSize: 10, color: MUTED, marginTop: 15 }}>
+                  El PDF incluirá las rutinas y el perfil nutricional con diseño premium.
+                </div>
               </div>
 
-              <div style={{ marginTop: 14, background: "#0C0C08", border: "1px solid #1E1C14", borderRadius: 8, padding: "14px 16px" }}>
-                <div style={{ fontSize: 9.5, color: GOLD_DIM, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 10, fontFamily: "'DM Sans', sans-serif" }}>Cómo usarlo</div>
-                {["Copia el bloque de configuración", 'Pégalo en el chat con las fotos del cliente y del gimnasio', "Recibirás el PDF con el Perfil Códice Atlas incluido"].map((text, i) => (
-                  <div key={i} style={{ display: "flex", gap: 10, marginBottom: 8, alignItems: "flex-start" }}>
-                    <div style={{ width: 16, height: 16, borderRadius: "50%", background: i === 2 ? ATLAS_DIM : GOLD_DIM, border: `1px solid ${i === 2 ? ATLAS : GOLD_DIM}`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
-                      <span style={{ fontSize: 8.5, color: i === 2 ? ATLAS_LIGHT : GOLD_LIGHT, fontWeight: 700 }}>{i + 1}</span>
-                    </div>
-                    <span style={{ fontSize: 12, color: MUTED2, lineHeight: 1.5, fontFamily: "'DM Sans', sans-serif" }}>{text}</span>
-                  </div>
-                ))}
-              </div>
             </div>
           )}
         </div>
@@ -849,11 +846,12 @@ export default function App() {
             ? <button onClick={aplicarResultado} disabled={!resultado} style={{ background: resultado ? GOLD : "#1A1816", border: "none", borderRadius: 8, padding: "11px 30px", fontSize: 13, fontWeight: 600, color: resultado ? BG : "#3A3530", cursor: resultado ? "pointer" : "default", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" }}>Aplicar y continuar →</button>
             : step < 5
               ? <button onClick={() => canNext && setStep((s) => s + 1)} style={{ background: canNext ? (step === 3 ? ATLAS : GOLD) : "#1A1816", border: "none", borderRadius: 8, padding: "11px 30px", fontSize: 13, fontWeight: 600, color: canNext ? BG : "#3A3530", cursor: canNext ? "pointer" : "default", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" }}>Continuar →</button>
-              : <button onClick={handleCopy} style={{ background: copied ? "#1E3A1A" : GOLD, border: "none", borderRadius: 8, padding: "11px 30px", fontSize: 13, fontWeight: 600, color: copied ? "#4A9E6E" : BG, cursor: "pointer", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" }}>
-                  {copied ? "✓ Copiado" : "Copiar configuración"}
+              : <button onClick={generarPDFOficial} disabled={generandoPdf} style={{ background: generandoPdf ? "#333" : GOLD, border: "none", borderRadius: 8, padding: "11px 30px", fontSize: 13, fontWeight: 600, color: generandoPdf ? "#888" : BG, cursor: generandoPdf ? "wait" : "pointer", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" }}>
+                  {generandoPdf ? "Generando..." : "Descargar PDF"}
                 </button>
           }
         </div>
+        <PdfDocument ref={pdfRef} data={data} calc={calc} />
 
         <div style={{ textAlign: "center", marginTop: 30, fontSize: 9.5, color: "#3A3530", letterSpacing: "0.1em", fontFamily: "'DM Sans', sans-serif" }}>
           Códice Atlas  ·  by Juan Gabriel López  ·  Pasto, Colombia  ·  2026
