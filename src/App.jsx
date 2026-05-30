@@ -267,7 +267,7 @@ export default function App() {
   });
 
   const [data, setData] = useState({
-    nombre: "", objetivo: "", frecuencia: "4 a 5",
+    nombre: "", objetivo: "", frecuencia: "4", nivel_experiencia: "intermedio",
     grasa_pct: "", masa_magra_kg: "",
     calorias: "", deficit_pct: "", carbs: "", proteina: "", grasas: "",
     agua: "2 a 3", pasos: "8,000",
@@ -367,6 +367,26 @@ export default function App() {
     data.director,
     true,
   ][step];
+
+  const generarPDFOficial = async () => {
+    if (!pdfRef.current) return;
+    setGenerandoPdf(true);
+    try {
+      const pdf = new jsPDF("p", "pt", "a4");
+      const elements = pdfRef.current.children;
+      for (let i = 0; i < elements.length; i++) {
+        const canvas = await html2canvas(elements[i], { scale: 2, backgroundColor: "#050505" });
+        const imgData = canvas.toDataURL("image/jpeg", 1.0);
+        if (i > 0) pdf.addPage();
+        pdf.addImage(imgData, "JPEG", 0, 0, 595.28, 841.89); // A4 en puntos
+      }
+      pdf.save(`Plan_Entrenamiento_${calc.nombre_cliente?.replace(/\s+/g, '_') || "Codice_Atlas"}.pdf`);
+    } catch (error) {
+      console.error(error);
+      alert("Error al generar el PDF");
+    }
+    setGenerandoPdf(false);
+  };
 
   // ── Componente de Slider de carga alostática
   function CargaSlider({ clave, label, desc }) {
@@ -628,7 +648,30 @@ export default function App() {
               <Divider label="Identificación" />
               <Field label="Nombre completo" value={data.nombre} onChange={set("nombre")} placeholder="" />
               <Field label="Objetivo principal" value={data.objetivo} onChange={set("objetivo")} placeholder="ej. Pérdida de grasa y recomposición corporal" />
-              <Field label="Frecuencia semanal" value={data.frecuencia} onChange={set("frecuencia")} placeholder="ej. 4 a 5" hint="Número de sesiones semanales de entrenamiento" />
+              <div style={{ marginBottom: 18 }}>
+                <label style={lbl}>Nivel de Experiencia</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {[
+                    { v: "novato", t: "Novato" },
+                    { v: "intermedio", t: "Intermedio" },
+                    { v: "avanzado", t: "Avanzado" }
+                  ].map(({ v, t }) => (
+                    <button key={v} onClick={() => set("nivel_experiencia")(v)} style={{ flex: 1, padding: "10px 0", borderRadius: 6, fontSize: 12, fontFamily: "'DM Sans', sans-serif", background: data.nivel_experiencia === v ? "#1E1A0E" : "#0A0908", border: `1px solid ${data.nivel_experiencia === v ? GOLD : "#2A2418"}`, color: data.nivel_experiencia === v ? GOLD_LIGHT : MUTED, cursor: "pointer", transition: "all 0.2s" }}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ marginBottom: 18 }}>
+                <label style={lbl}>Días de Entrenamiento por Semana</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {[3, 4, 5, 6].map((d) => (
+                    <button key={d} onClick={() => set("frecuencia")(d.toString())} style={{ flex: 1, padding: "10px 0", borderRadius: 6, fontSize: 14, fontWeight: 700, fontFamily: "'DM Sans', sans-serif", background: data.frecuencia === d.toString() ? "#1E1A0E" : "#0A0908", border: `1px solid ${data.frecuencia === d.toString() ? GOLD : "#2A2418"}`, color: data.frecuencia === d.toString() ? GOLD_LIGHT : MUTED, cursor: "pointer", transition: "all 0.2s" }}>
+                      {d} Días
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -851,7 +894,7 @@ export default function App() {
                 </button>
           }
         </div>
-        <PdfDocument ref={pdfRef} data={data} calc={calc} />
+        <PdfDocument ref={pdfRef} data={data} calc={calc} itha={itha} />
 
         <div style={{ textAlign: "center", marginTop: 30, fontSize: 9.5, color: "#3A3530", letterSpacing: "0.1em", fontFamily: "'DM Sans', sans-serif" }}>
           Códice Atlas  ·  by Juan Gabriel López  ·  Pasto, Colombia  ·  2026
